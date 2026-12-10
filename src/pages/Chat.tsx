@@ -31,7 +31,7 @@ const Chat = () => {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSendMessage = async (messageText = input) => {
+  const handleSendMessage = async (messageText: string = input) => {
     const text = messageText.trim();
     if (!text || isLoading) return;
 
@@ -218,7 +218,7 @@ const Chat = () => {
                   disabled={isLoading}
                 />
                 <Button
-                  onClick={handleSendMessage}
+                  onClick={() => handleSendMessage()}
                   disabled={!input.trim() || isLoading}
                   className="bg-gradient-to-r from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700 shadow-lg shadow-red-500/20 transition-all duration-300 hover:scale-105 px-3 sm:px-4"
                 >
