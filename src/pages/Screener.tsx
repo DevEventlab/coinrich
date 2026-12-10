@@ -5,6 +5,8 @@ import Header from '@/components/Header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { fetchScreenerCoins, type ScreenerCoin } from '@/services/marketScreenerService';
+import { useLiveMarketTickers } from '@/hooks/useLiveMarketTickers';
+import { getLiveMarketTickerForCoin } from '@/services/liveMarketTickerService';
 
 type SortKey = 'market_cap' | 'current_price' | 'price_change_percentage_24h' | 'total_volume';
 type TrendFilter = 'all' | 'gainers' | 'losers';
@@ -22,6 +24,7 @@ const formatNumber = (value: number | null | undefined) => value == null || !Num
   : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
 
 const Screener = () => {
+  const liveTickers = useLiveMarketTickers();
   const [search, setSearch] = useState('');
   const [trend, setTrend] = useState<TrendFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('market_cap');
@@ -43,17 +46,20 @@ const Screener = () => {
       .filter((coin) => {
         const matchesSearch = !normalizedSearch || coin.name.toLowerCase().includes(normalizedSearch)
           || coin.symbol.toLowerCase().includes(normalizedSearch);
-        const change = coin.price_change_percentage_24h ?? 0;
+        const ticker = getLiveMarketTickerForCoin(coin.id, liveTickers);
+        const change = ticker?.changePercent24h ?? coin.price_change_percentage_24h ?? 0;
         const matchesTrend = trend === 'all' || (trend === 'gainers' ? change > 0 : change < 0);
         const matchesCap = !minimumMarketCap || (coin.market_cap ?? 0) >= minimumCap;
         return matchesSearch && matchesTrend && matchesCap;
       })
       .sort((a, b) => {
-        const left = a[sortKey] ?? 0;
-        const right = b[sortKey] ?? 0;
+        const leftTicker = getLiveMarketTickerForCoin(a.id, liveTickers);
+        const rightTicker = getLiveMarketTickerForCoin(b.id, liveTickers);
+        const left = sortKey === 'current_price' ? leftTicker?.price ?? a[sortKey] ?? 0 : a[sortKey] ?? 0;
+        const right = sortKey === 'current_price' ? rightTicker?.price ?? b[sortKey] ?? 0 : b[sortKey] ?? 0;
         return (Number(left) - Number(right)) * (ascending ? 1 : -1);
       });
-  }, [coins, search, trend, sortKey, ascending, minimumMarketCap]);
+  }, [coins, search, trend, sortKey, ascending, minimumMarketCap, liveTickers]);
 
   const chooseSort = (key: SortKey) => {
     if (key === sortKey) setAscending((value) => !value);
@@ -142,7 +148,8 @@ const Screener = () => {
                 </thead>
                 <tbody>
                   {filteredCoins.map((coin: ScreenerCoin) => {
-                    const change = coin.price_change_percentage_24h;
+                    const ticker = getLiveMarketTickerForCoin(coin.id, liveTickers);
+                    const change = ticker?.changePercent24h ?? coin.price_change_percentage_24h;
                     const positive = (change ?? 0) >= 0;
                     return (
                       <tr key={coin.id} className="border-t border-gray-800/80 transition-colors hover:bg-gray-900/70">
@@ -153,7 +160,10 @@ const Screener = () => {
                             <div><p className="font-medium text-white">{coin.name}</p><p className="text-xs uppercase text-gray-500">{coin.symbol}</p></div>
                           </div>
                         </td>
-                        <td className="px-5 py-4 text-right font-medium">{formatCurrency(coin.current_price)}</td>
+                        <td className="px-5 py-4 text-right font-medium">
+                          {formatCurrency(ticker?.price ?? coin.current_price)}
+                          <span className="ml-2 block text-[10px] font-normal text-gray-500">{ticker ? `${ticker.provider} live · ${ticker.quoteCurrency}` : 'CoinGecko'}</span>
+                        </td>
                         <td className={`px-5 py-4 text-right font-medium ${positive ? 'text-green-400' : 'text-red-400'}`}>
                           <span className="inline-flex items-center justify-end gap-1">{positive ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}{change == null ? '—' : `${positive ? '+' : ''}${change.toFixed(2)}%`}</span>
                         </td>

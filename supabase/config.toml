@@ -2,4 +2,4 @@
 project_id = "nuincdeizywascuzjgkr"
 
 [functions.tuffy-chat]
-verify_jwt = true
+verify_jwt = false

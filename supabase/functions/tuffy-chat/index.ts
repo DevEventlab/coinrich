@@ -1,4 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { createRemoteJWKSet, jwtVerify } from 'npm:jose@6.2.18';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
@@ -17,6 +18,8 @@ interface LiveMarketSnapshot {
 
 let marketCache: { timestamp: number; snapshot: LiveMarketSnapshot } | null = null;
 const requestTimesByUser = new Map<string, number[]>();
+let clerkJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+let clerkIssuer: string | null = null;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -25,16 +28,32 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function getVerifiedSubject(authorization: string): string | null {
-  try {
-    // The Supabase gateway verifies the JWT signature before this handler runs.
-    const payload = authorization.slice('Bearer '.length).split('.')[1];
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const claims = JSON.parse(atob(base64));
-    return claims.role === 'authenticated' && typeof claims.sub === 'string' ? claims.sub : null;
-  } catch {
-    return null;
+function getClerkIssuer(): string {
+  const publishableKey = Deno.env.get('CLERK_PUBLISHABLE_KEY');
+  const match = publishableKey?.match(/^pk_(?:test|live)_(.+)$/);
+  if (!match) throw new Error('CLERK_PUBLISHABLE_KEY is missing or invalid.');
+
+  const encodedDomain = match[1].replace(/-/g, '+').replace(/_/g, '/');
+  const paddedDomain = encodedDomain.padEnd(Math.ceil(encodedDomain.length / 4) * 4, '=');
+  const frontendApi = atob(paddedDomain).replace(/\$$/, '').toLowerCase();
+  if (!/^[a-z0-9.-]+$/.test(frontendApi)) throw new Error('Clerk Frontend API domain is invalid.');
+  return `https://${frontendApi}`;
+}
+
+async function verifyClerkSession(token: string, origin: string | null): Promise<string | null> {
+  const issuer = clerkIssuer ?? getClerkIssuer();
+  if (!clerkJwks || clerkIssuer !== issuer) {
+    clerkIssuer = issuer;
+    clerkJwks = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
   }
+
+  const { payload } = await jwtVerify(token, clerkJwks, {
+    issuer,
+    algorithms: ['RS256'],
+  });
+  if (payload.role !== 'authenticated' || typeof payload.sub !== 'string') return null;
+  if (typeof payload.azp === 'string' && origin && payload.azp !== origin) return null;
+  return payload.sub;
 }
 
 async function getLiveMarketSnapshot(): Promise<LiveMarketSnapshot> {
@@ -81,13 +100,19 @@ Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Méthode non autorisée.' }, 405);
 
-  // Supabase's default verify_jwt gate authenticates the Clerk JWT configured as a
-  // third-party auth provider. Keep this check enabled when deploying the function.
+  // Supabase's gateway cannot validate this Clerk asymmetric JWT, so this function
+  // verifies its signature, issuer, expiry, role, and authorized party with Clerk JWKS.
   const authorization = request.headers.get('Authorization') ?? '';
   if (!authorization.startsWith('Bearer ')) {
     return json({ error: 'Authentification requise. Connectez-vous puis réessayez.' }, 401);
   }
-  const subject = getVerifiedSubject(authorization);
+  let subject: string | null;
+  try {
+    subject = await verifyClerkSession(authorization.slice('Bearer '.length), request.headers.get('origin'));
+  } catch (error) {
+    console.error('Clerk session verification failed:', error);
+    return json({ error: 'Session Clerk invalide ou expirée. Reconnectez-vous puis réessayez.' }, 401);
+  }
   if (!subject) return json({ error: 'Session utilisateur invalide. Reconnectez-vous puis réessayez.' }, 401);
 
   // Best-effort per function instance throttle to curb rapid accidental repeats.

@@ -2,6 +2,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrendingUp, TrendingDown } from "lucide-react";
+import { useLiveMarketTickers } from '@/hooks/useLiveMarketTickers';
+import { getLiveMarketTickerForCoin } from '@/services/liveMarketTickerService';
 
 const fetchTopCoins = async () => {
   const response = await fetch(
@@ -12,6 +14,7 @@ const fetchTopCoins = async () => {
 };
 
 const CryptoList = () => {
+  const liveTickers = useLiveMarketTickers();
   const { data: coins, isLoading } = useQuery({
     queryKey: ['topCoins'],
     queryFn: fetchTopCoins,
@@ -62,7 +65,9 @@ const CryptoList = () => {
                 </tr>
               </thead>
               <tbody>
-                {coins?.map((coin: any) => (
+                {coins?.map((coin: any) => {
+                  const ticker = getLiveMarketTickerForCoin(coin.id, liveTickers);
+                  return (
                   <tr key={coin.id} className="border-b border-gray-800/50 hover:bg-gray-800/20 transition-colors">
                     <td className="py-4 text-gray-400">{coin.market_cap_rank}</td>
                     <td className="py-4">
@@ -75,25 +80,27 @@ const CryptoList = () => {
                       </div>
                     </td>
                     <td className="py-4 text-white font-medium">
-                      {formatPrice(coin.current_price)}
+                      {formatPrice(ticker?.price ?? coin.current_price)}
+                      <span className="ml-2 text-[10px] text-gray-500">{ticker ? `${ticker.provider} live · ${ticker.quoteCurrency}` : 'CoinGecko'}</span>
                     </td>
                     <td className={`py-4 ${
-                      coin.price_change_percentage_24h >= 0 ? 'text-green-500' : 'text-red-500'
+                      (ticker?.changePercent24h ?? coin.price_change_percentage_24h) >= 0 ? 'text-green-500' : 'text-red-500'
                     }`}>
                       <div className="flex items-center space-x-1">
-                        {coin.price_change_percentage_24h >= 0 ? (
+                        {(ticker?.changePercent24h ?? coin.price_change_percentage_24h) >= 0 ? (
                           <TrendingUp className="w-4 h-4" />
                         ) : (
                           <TrendingDown className="w-4 h-4" />
                         )}
-                        <span>{Math.abs(coin.price_change_percentage_24h).toFixed(2)}%</span>
+                        <span>{Math.abs(ticker?.changePercent24h ?? coin.price_change_percentage_24h).toFixed(2)}%</span>
                       </div>
                     </td>
                     <td className="py-4 text-white">
                       {formatMarketCap(coin.market_cap)}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

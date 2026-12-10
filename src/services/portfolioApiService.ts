@@ -71,37 +71,16 @@ class PortfolioApiService {
         return result;
       }
       
+      // CoinGecko's markets endpoint has no symbol filter; retrieve the first
+      // 250 market-cap-ranked assets and match the requested symbol locally.
+      const marketResponse = await fetch(
+        'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false'
+      );
       if (marketResponse.ok) {
         const marketData = await marketResponse.json();
-        if (marketData.length > 0) {
-          const coin = marketData[0];
-          const result = {
-            price: coin.current_price,
-            name: coin.name,
-            coin_id: coin.id
-          };
-          
-          // Cache the result
-          this.coinCache[cacheKey] = {
-            ...result,
-            timestamp: Date.now()
-          };
-          
-          return result;
-        }
-      }
-
-      // Fallback: Search by symbol in markets data
-      const marketsBySymbolResponse = await fetch(
-        'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&sparkline=false'
-      );
-      
-      if (marketsBySymbolResponse.ok) {
-        const allMarkets = await marketsBySymbolResponse.json();
-        const coin = allMarkets.find((c: any) => 
-          c.symbol.toLowerCase() === symbol.toLowerCase()
+        const coin = marketData.find((item: { symbol?: string }) =>
+          item.symbol?.toLowerCase() === symbol.toLowerCase()
         );
-        
         if (coin) {
           const result = {
             price: coin.current_price,
@@ -121,6 +100,7 @@ class PortfolioApiService {
 
       // Final fallback to coin list
       const coinListResponse = await fetch('https://api.coingecko.com/api/v3/coins/list');
+      if (!coinListResponse.ok) throw new Error(`CoinGecko coin list error (${coinListResponse.status})`);
       const coinList = await coinListResponse.json();
       
       const coin = coinList.find((c: any) => 

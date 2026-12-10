@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUpIcon, ArrowDownIcon, TrendingUp, DollarSign, BarChart3 } from "lucide-react";
 import Header from "@/components/Header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useLiveMarketTickers } from '@/hooks/useLiveMarketTickers';
+import type { ScreenerCoin } from '@/services/marketScreenerService';
+import { getLiveMarketTickerForCoin } from '@/services/liveMarketTickerService';
 
 const fetchGlobalData = async () => {
   const response = await fetch('https://api.coingecko.com/api/v3/global');
@@ -25,6 +28,7 @@ const fetchTrendingCoins = async () => {
 };
 
 const Market = () => {
+  const liveTickers = useLiveMarketTickers();
   const { data: globalData, isLoading: globalLoading } = useQuery({
     queryKey: ['globalData'],
     queryFn: fetchGlobalData,
@@ -63,7 +67,7 @@ const Market = () => {
             <h1 className="text-4xl font-bold mb-2 bg-gradient-to-r from-red-400 to-orange-400 bg-clip-text text-transparent">
               Global Crypto Market
             </h1>
-            <p className="text-gray-400">Real-time cryptocurrency market data and analytics</p>
+            <p className="text-gray-400">CoinGecko market coverage with live Binance, Coinbase, and Kraken prices where available.</p>
           </header>
 
           {/* Global Market Stats */}
@@ -198,7 +202,11 @@ const Market = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {coins?.map((coin: any) => (
+                      {coins?.map((coin: ScreenerCoin & { price_change_percentage_1h_in_currency?: number | null; price_change_percentage_7d_in_currency?: number | null }) => {
+                        const ticker = getLiveMarketTickerForCoin(coin.id, liveTickers);
+                        const livePrice = ticker?.price ?? coin.current_price;
+                        const change24h = ticker?.changePercent24h ?? coin.price_change_percentage_24h;
+                        return (
                         <tr key={coin.id} className="border-b border-gray-800/50 hover:bg-gray-800/20 transition-colors">
                           <td className="py-4 text-gray-400">{coin.market_cap_rank}</td>
                           <td className="py-4">
@@ -211,7 +219,8 @@ const Market = () => {
                             </div>
                           </td>
                           <td className="py-4 text-white font-medium">
-                            ${coin.current_price?.toLocaleString() || 'N/A'}
+                            <span>${livePrice?.toLocaleString() || 'N/A'}</span>
+                            <span className="ml-2 text-[10px] text-gray-500">{ticker ? `${ticker.provider} live · ${ticker.quoteCurrency}` : 'CoinGecko'}</span>
                           </td>
                           <td className={`py-4 ${
                             (coin.price_change_percentage_1h_in_currency || 0) >= 0 ? 'text-green-500' : 'text-red-500'
@@ -219,9 +228,9 @@ const Market = () => {
                             {formatPercentage(coin.price_change_percentage_1h_in_currency || 0)}
                           </td>
                           <td className={`py-4 ${
-                            (coin.price_change_percentage_24h || 0) >= 0 ? 'text-green-500' : 'text-red-500'
+                            (change24h || 0) >= 0 ? 'text-green-500' : 'text-red-500'
                           }`}>
-                            {formatPercentage(coin.price_change_percentage_24h || 0)}
+                            {formatPercentage(change24h || 0)}
                           </td>
                           <td className={`py-4 ${
                             (coin.price_change_percentage_7d_in_currency || 0) >= 0 ? 'text-green-500' : 'text-red-500'
@@ -235,7 +244,8 @@ const Market = () => {
                             {formatNumber(coin.total_volume || 0)}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
