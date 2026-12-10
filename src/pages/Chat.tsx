@@ -5,20 +5,25 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Send, Bot, User, Brain, Zap, Sparkles, MessageSquare } from "lucide-react";
 import Header from "@/components/Header";
+import { useAuth } from '@/contexts/AuthContext';
+import { sendTuffyMessage } from '@/services/tuffyChatService';
 
 interface Message {
   id: string;
   type: 'user' | 'ai';
   content: string;
   timestamp: Date;
+  source?: string;
+  isError?: boolean;
 }
 
 const Chat = () => {
+  const { refreshToken } = useAuth();
   const [messages, setMessages] = useState<Message[]>([
     {
-      id: '1',
+      id: 'welcome',
       type: 'ai',
-      content: "Hello! I'm your AI trading assistant. I can help you analyze crypto markets, provide trading insights, and answer questions about your portfolio. What would you like to know?",
+      content: "Hello! I'm Tuffy AI. I can answer crypto questions using a fresh CoinGecko market snapshot. What would you like to know?",
       timestamp: new Date()
     }
   ]);
@@ -26,13 +31,14 @@ const Chat = () => {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSendMessage = async () => {
-    if (!input.trim()) return;
+  const handleSendMessage = async (messageText = input) => {
+    const text = messageText.trim();
+    if (!text || isLoading) return;
 
     const userMessage: Message = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       type: 'user',
-      content: input,
+      content: text,
       timestamp: new Date()
     };
 
@@ -40,48 +46,38 @@ const Chat = () => {
     setInput("");
     setIsLoading(true);
 
-    // Simulate AI response
-    setTimeout(() => {
+    try {
+      const history = [...messages.filter((message) => message.id !== 'welcome'), userMessage]
+        .slice(-12)
+        .map((message) => ({
+          role: message.type === 'ai' ? 'assistant' as const : 'user' as const,
+          content: message.content,
+        }));
+      const response = await sendTuffyMessage(history, refreshToken);
       const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
+        id: crypto.randomUUID(),
         type: 'ai',
-        content: generateAIResponse(input),
-        timestamp: new Date()
+        content: response.reply,
+        timestamp: new Date(),
+        source: `${response.source} · ${new Date(response.marketUpdatedAt).toLocaleTimeString()}`,
       };
       setMessages(prev => [...prev, aiResponse]);
+    } catch (error) {
+      setMessages((prev) => [...prev, {
+        id: crypto.randomUUID(),
+        type: 'ai',
+        content: error instanceof Error ? error.message : 'Tuffy AI is temporarily unavailable. Please retry.',
+        timestamp: new Date(),
+        isError: true,
+      }]);
+    } finally {
       setIsLoading(false);
-    }, 1500);
-  };
-
-  const generateAIResponse = (userInput: string): string => {
-    const input = userInput.toLowerCase();
-    
-    if (input.includes('bitcoin') || input.includes('btc')) {
-      return "Based on current market analysis, Bitcoin is showing strong momentum above the $65,000 support level. Technical indicators suggest a potential breakout towards $75,000, but watch for resistance at $70,000. Consider dollar-cost averaging if you're looking to accumulate.";
     }
-    
-    if (input.includes('ethereum') || input.includes('eth')) {
-      return "Ethereum is displaying bullish patterns with the upcoming network upgrades. The ETH/BTC ratio is strengthening, indicating outperformance potential. Key levels to watch: Support at $3,200, resistance at $4,000.";
-    }
-    
-    if (input.includes('portfolio') || input.includes('holdings')) {
-      return "Your portfolio shows a healthy diversification across major cryptocurrencies. Consider rebalancing if any single asset exceeds 40% of your total holdings. The current risk-reward ratio looks favorable for long-term growth.";
-    }
-    
-    if (input.includes('market') || input.includes('trend')) {
-      return "The overall crypto market sentiment is cautiously optimistic. We're seeing increased institutional adoption and regulatory clarity. Key factors to monitor: Federal Reserve policy, institutional inflows, and regulatory developments.";
-    }
-    
-    if (input.includes('buy') || input.includes('sell') || input.includes('trade')) {
-      return "For trading decisions, I recommend analyzing multiple timeframes and using proper risk management. Set stop-losses at 2-3% below entry points and consider taking profits at predefined targets. Never risk more than 1-2% of your portfolio on a single trade.";
-    }
-    
-    return "I can help you with crypto market analysis, trading strategies, portfolio management, and technical analysis. Try asking about specific cryptocurrencies, market trends, or trading advice!";
   };
 
   const quickQuestions = [
     "What's the Bitcoin outlook?",
-    "Analyze my portfolio",
+    "How is the market performing?",
     "Market sentiment today?",
     "Best trading strategy?"
   ];
@@ -108,9 +104,9 @@ const Chat = () => {
               </div>
               <div className="text-center sm:text-left">
                 <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold bg-gradient-to-r from-red-400 via-orange-400 to-red-400 bg-clip-text text-transparent">
-                  AI Neural Assistant
+                  Tuffy AI
                 </h1>
-                <p className="text-gray-400 text-sm sm:text-base lg:text-lg">Advanced Crypto Analysis Engine</p>
+                <p className="text-gray-400 text-sm sm:text-base lg:text-lg">Crypto assistant with live CoinGecko market context</p>
               </div>
               <Sparkles className="w-6 h-6 sm:w-8 sm:h-8 text-orange-400 animate-pulse" />
             </div>
@@ -123,11 +119,11 @@ const Chat = () => {
               <CardTitle className="text-lg sm:text-xl font-semibold text-white flex flex-col sm:flex-row sm:items-center space-y-2 sm:space-y-0">
                 <div className="flex items-center">
                   <MessageSquare className="w-5 h-5 sm:w-6 sm:h-6 mr-2 sm:mr-3 text-red-400" />
-                  Neural Chat Interface
+                  Tuffy AI Chat
                 </div>
                 <div className="sm:ml-auto flex items-center space-x-2 text-xs sm:text-sm text-gray-400">
-                  <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                  <span>AI Online</span>
+                  <div className="w-2 h-2 bg-blue-400 rounded-full"></div>
+                  <span>Live market context</span>
                 </div>
               </CardTitle>
             </CardHeader>
@@ -143,7 +139,9 @@ const Chat = () => {
                       className={`max-w-[85%] sm:max-w-xs lg:max-w-md px-4 sm:px-6 py-3 sm:py-4 rounded-xl relative ${
                         message.type === 'user'
                           ? 'bg-gradient-to-r from-red-600/90 to-orange-600/90 text-white shadow-lg shadow-red-500/20'
-                          : 'bg-gradient-to-r from-gray-800/90 to-gray-900/90 text-gray-100 border border-red-500/20 shadow-lg shadow-gray-900/20'
+                          : message.isError
+                            ? 'bg-red-950/70 text-red-100 border border-red-500/30'
+                            : 'bg-gradient-to-r from-gray-800/90 to-gray-900/90 text-gray-100 border border-red-500/20 shadow-lg shadow-gray-900/20'
                       }`}
                     >
                       <div className="flex items-start space-x-2 sm:space-x-3">
@@ -160,6 +158,7 @@ const Chat = () => {
                         </div>
                         <div className="flex-1">
                           <p className="text-xs sm:text-sm leading-relaxed">{message.content}</p>
+                          {message.source && <p className="mt-2 text-[10px] text-gray-400">Live source: {message.source}</p>}
                           <p className="text-xs opacity-70 mt-2">
                             {message.timestamp.toLocaleTimeString()}
                           </p>
@@ -213,7 +212,7 @@ const Chat = () => {
                 <Input
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
+                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSendMessage()}
                   placeholder="Ask me anything about crypto trading..."
                   className="flex-1 bg-gradient-to-r from-gray-800/80 to-gray-900/80 border-red-500/30 text-white placeholder:text-gray-400 focus:border-red-500/50 focus:ring-red-500/20 transition-all duration-300 text-sm sm:text-base"
                   disabled={isLoading}
