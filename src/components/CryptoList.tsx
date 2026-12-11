@@ -4,13 +4,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { useLiveMarketTickers } from '@/hooks/useLiveMarketTickers';
 import { getLiveMarketTickerForCoin } from '@/services/liveMarketTickerService';
+import { fetchCoinGecko } from '@/services/coinGeckoService';
 
 const fetchTopCoins = async () => {
-  const response = await fetch(
-    'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=20&page=1&sparkline=false&price_change_percentage=24h'
-  );
-  if (!response.ok) throw new Error('Failed to fetch coins');
-  return response.json();
+  return fetchCoinGecko('coins/markets', { params: {
+    vs_currency: 'usd', order: 'market_cap_desc', per_page: '20', page: '1', sparkline: 'false', price_change_percentage: '24h',
+  } });
 };
 
 const CryptoList = () => {
@@ -18,7 +17,8 @@ const CryptoList = () => {
   const { data: coins, isLoading } = useQuery({
     queryKey: ['topCoins'],
     queryFn: fetchTopCoins,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
+    staleTime: 60000,
   });
 
   const formatPrice = (price: number) => {

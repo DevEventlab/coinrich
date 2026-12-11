@@ -4,6 +4,7 @@ import { Brush, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XA
 import { BarChart3, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { fetchCoinGecko } from '@/services/coinGeckoService';
 
 const ASSETS = [
   { id: 'bitcoin', label: 'Bitcoin', symbol: 'BTC' },
@@ -13,9 +14,7 @@ const ASSETS = [
 ];
 
 const fetchCoinChart = async (coinId: string, days: number, signal?: AbortSignal) => {
-  const response = await fetch(`https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=usd&days=${days}`, { signal });
-  if (!response.ok) throw new Error(`CoinGecko error (${response.status}). Please retry shortly.`);
-  return response.json();
+  return fetchCoinGecko(`coins/${coinId}/market_chart`, { params: { vs_currency: 'usd', days: String(days) }, signal });
 };
 
 const TIMEFRAMES = [
@@ -33,8 +32,8 @@ const CryptoChart = () => {
   const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['interactiveCoinChart', coinId, timeframe],
     queryFn: ({ signal }) => fetchCoinChart(coinId, timeframe, signal),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
+    refetchInterval: 5 * 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const chartData = (data?.prices ?? []).map(([timestamp, price]: [number, number]) => ({

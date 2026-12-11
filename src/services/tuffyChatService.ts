@@ -16,7 +16,7 @@ export async function sendTuffyMessage(
   getValidToken: () => Promise<string | null>,
 ): Promise<TuffyChatReply> {
   const token = await getValidToken();
-  if (!token) throw new Error('Votre session a expiré. Reconnectez-vous puis réessayez.');
+  if (!token) throw new Error('Your session has expired. Sign in again and retry.');
 
   const client = createAuthedSupabaseClient(token);
   const { data, error } = await client.functions.invoke<TuffyChatReply>('tuffy-chat', {
@@ -32,9 +32,9 @@ export async function sendTuffyMessage(
     if (error.message.includes('Failed to send a request to the Edge Function')) {
       throw new Error('Tuffy AI is not deployed yet. Follow the setup steps in supabase/functions/README.md.');
     }
-    throw new Error(error.message || 'Impossible de joindre Tuffy AI.');
+    throw new Error(error.message || 'Could not reach Tuffy AI.');
   }
 
-  if (!data?.reply) throw new Error('Tuffy AI a renvoyé une réponse vide. Réessayez.');
+  if (!data?.reply) throw new Error('Tuffy AI returned an empty response. Please try again.');
   return data;
 }

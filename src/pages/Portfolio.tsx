@@ -16,6 +16,7 @@ import { useUser } from '@clerk/react';
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { portfolioApiService, type AddAssetRequest, type PortfolioSummary, type AggregatedHolding } from "@/services/portfolioApiService";
+import { fetchCoinGecko } from '@/services/coinGeckoService';
 
 // Interfaces for coin components
 interface CoinDropdownItem {
@@ -62,11 +63,9 @@ const CoinSearchDropdown = ({
       setLoading(true);
       try {
         console.log('Fetching top 250 coins from CoinGecko...');
-        const response = await fetch(
-          'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false&locale=en'
-        );
-        if (!response.ok) throw new Error('Failed to fetch coins');
-        const marketData = await response.json();
+        const marketData = await fetchCoinGecko<any[]>('coins/markets', { params: {
+          vs_currency: 'usd', order: 'market_cap_desc', per_page: '250', page: '1', sparkline: 'false', locale: 'en',
+        } });
         console.log('Fetched coins count:', marketData.length);
         
         const formattedCoins: CoinDropdownItem[] = marketData

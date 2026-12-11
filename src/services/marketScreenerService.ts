@@ -1,3 +1,5 @@
+import { fetchCoinGecko } from './coinGeckoService';
+
 export interface ScreenerCoin {
   id: string;
   symbol: string;
@@ -12,15 +14,13 @@ export interface ScreenerCoin {
 }
 
 export const fetchScreenerCoins = async (signal?: AbortSignal): Promise<ScreenerCoin[]> => {
-  const params = new URLSearchParams({
+  const params = {
     vs_currency: 'usd',
     order: 'market_cap_desc',
     per_page: '100',
     page: '1',
     sparkline: 'false',
     price_change_percentage: '24h',
-  });
-  const response = await fetch(`https://api.coingecko.com/api/v3/coins/markets?${params}`, { signal });
-  if (!response.ok) throw new Error(`CoinGecko error (${response.status}). Please retry shortly.`);
-  return response.json();
+  };
+  return fetchCoinGecko<ScreenerCoin[]>('coins/markets', { params, signal });
 };

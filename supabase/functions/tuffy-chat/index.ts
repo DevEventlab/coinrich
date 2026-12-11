@@ -57,20 +57,26 @@ async function verifyClerkSession(token: string, origin: string | null): Promise
 }
 
 async function getLiveMarketSnapshot(): Promise<LiveMarketSnapshot> {
-  if (marketCache && Date.now() - marketCache.timestamp < 30_000) return marketCache.snapshot;
+  if (marketCache && Date.now() - marketCache.timestamp < 60_000) return marketCache.snapshot;
 
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const supabaseKey = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY');
+  if (!supabaseUrl || !supabaseKey) throw new Error('The live market data service is not configured.');
+
+  const proxyUrl = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/market-data`;
+  const headers = { apikey: supabaseKey };
   const [globalResponse, coinsResponse] = await Promise.all([
-    fetch('https://api.coingecko.com/api/v3/global'),
-    fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&sparkline=false&price_change_percentage=24h'),
+    fetch(`${proxyUrl}?path=global`, { headers }),
+    fetch(`${proxyUrl}?path=coins%2Fmarkets&vs_currency=usd&order=market_cap_desc&per_page=10&page=1&sparkline=false&price_change_percentage=24h`, { headers }),
   ]);
 
   if (!globalResponse.ok || !coinsResponse.ok) {
-    throw new Error('Les données du marché sont momentanément indisponibles. Réessayez dans un instant.');
+    throw new Error('Live market data is temporarily unavailable. Please try again shortly.');
   }
 
   const [globalPayload, coins] = await Promise.all([globalResponse.json(), coinsResponse.json()]);
   const globalData = globalPayload?.data;
-  if (!globalData || !Array.isArray(coins)) throw new Error('CoinGecko a renvoyé des données invalides.');
+  if (!globalData || !Array.isArray(coins)) throw new Error('CoinGecko returned invalid market data.');
 
   const snapshot: LiveMarketSnapshot = {
     source: 'CoinGecko',
@@ -98,22 +104,22 @@ async function getLiveMarketSnapshot(): Promise<LiveMarketSnapshot> {
 
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  if (request.method !== 'POST') return json({ error: 'Méthode non autorisée.' }, 405);
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
 
   // Supabase's gateway cannot validate this Clerk asymmetric JWT, so this function
   // verifies its signature, issuer, expiry, role, and authorized party with Clerk JWKS.
   const authorization = request.headers.get('Authorization') ?? '';
   if (!authorization.startsWith('Bearer ')) {
-    return json({ error: 'Authentification requise. Connectez-vous puis réessayez.' }, 401);
+    return json({ error: 'Authentication required. Sign in and try again.' }, 401);
   }
   let subject: string | null;
   try {
     subject = await verifyClerkSession(authorization.slice('Bearer '.length), request.headers.get('origin'));
   } catch (error) {
     console.error('Clerk session verification failed:', error);
-    return json({ error: 'Session Clerk invalide ou expirée. Reconnectez-vous puis réessayez.' }, 401);
+    return json({ error: 'Your sign-in session is invalid or expired. Sign in again and retry.' }, 401);
   }
-  if (!subject) return json({ error: 'Session utilisateur invalide. Reconnectez-vous puis réessayez.' }, 401);
+  if (!subject) return json({ error: 'Your user session is invalid. Sign in again and retry.' }, 401);
 
   // Best-effort per function instance throttle to curb rapid accidental repeats.
   const now = Date.now();
@@ -122,43 +128,43 @@ Deno.serve(async (request) => {
   }
   const recentRequests = (requestTimesByUser.get(subject) ?? []).filter((time) => now - time < 60_000);
   if (recentRequests.length >= 10) {
-    return json({ error: 'Limite temporaire atteinte. Réessayez dans une minute.' }, 429);
+    return json({ error: 'Tuffy AI has reached its request limit. Please try again in a minute.' }, 429);
   }
   recentRequests.push(now);
   requestTimesByUser.set(subject, recentRequests);
 
   const apiKey = Deno.env.get('OPENAI_API_KEY');
-  if (!apiKey) return json({ error: 'Tuffy AI n’est pas encore configuré côté serveur.' }, 503);
+  if (!apiKey) return json({ error: 'Tuffy AI is not configured on the server. Add the OPENAI_API_KEY Supabase secret.' }, 503);
 
   let messages: ChatMessage[];
   try {
     const body = await request.json();
-    if (!Array.isArray(body?.messages)) return json({ error: 'Le format du message est invalide.' }, 400);
+    if (!Array.isArray(body?.messages)) return json({ error: 'Invalid message format.' }, 400);
     messages = body.messages.slice(-12);
     if (messages.length === 0 || messages.some((message) =>
       !message || !['user', 'assistant'].includes(message.role)
       || typeof message.content !== 'string' || message.content.length > 2_000
     )) {
-      return json({ error: 'La conversation est invalide ou trop longue.' }, 400);
+      return json({ error: 'The conversation is invalid or too long.' }, 400);
     }
     if (messages[messages.length - 1].role !== 'user') {
-      return json({ error: 'Le dernier élément doit être une question utilisateur.' }, 400);
+      return json({ error: 'The last message must be a user question.' }, 400);
     }
   } catch {
-    return json({ error: 'Impossible de lire la demande.' }, 400);
+    return json({ error: 'Could not read the request.' }, 400);
   }
 
   try {
     const market = await getLiveMarketSnapshot();
     const model = Deno.env.get('OPENAI_MODEL') || 'gpt-6-luna';
     const systemPrompt = [
-      'Tu es Tuffy AI, assistant pédagogique spécialisé en cryptomonnaies.',
-      'Réponds dans la langue utilisée par la personne. Sois clair, concis et prudent.',
-      'Utilise le contexte CoinGecko ci-dessous pour toute question de cours ou de marché.',
-      'Les cours sont des instantanés, pas des prix garantis. Si un actif ou une donnée ne figure pas dans le contexte, dis que tu ne peux pas la vérifier en direct.',
-      'N’invente jamais de prix, de nouvelles ou de mouvements. Ne prétends pas avoir lu le portefeuille privé de la personne.',
-      'Ne présente pas une prédiction ou un conseil d’achat/vente comme une certitude. Rappelle brièvement les risques si une décision financière est demandée.',
-      `Contexte marché (JSON, source CoinGecko, récupéré à ${market.retrievedAt}): ${JSON.stringify(market)}`,
+      'You are Tuffy AI, a careful educational assistant specializing in cryptocurrency.',
+      'Always reply in English. Be clear, concise, and cautious.',
+      'Use the CoinGecko context below for questions about prices and market conditions.',
+      'Prices are snapshots, not guaranteed quotes. If an asset or fact is not in the context, say you cannot verify it live.',
+      'Never invent prices, news, or market movements. Do not claim to have accessed the user’s private portfolio.',
+      'Do not present a prediction or buy/sell recommendation as certain. Briefly state the risks when the user asks for a financial decision.',
+      `Market context (JSON, source: CoinGecko, retrieved at ${market.retrievedAt}): ${JSON.stringify(market)}`,
     ].join('\n\n');
 
     const openAiResponse = await fetch('https://api.openai.com/v1/responses', {
@@ -179,10 +185,21 @@ Deno.serve(async (request) => {
 
     if (!openAiResponse.ok) {
       const status = openAiResponse.status === 429 ? 429 : 502;
-      console.error('OpenAI request failed:', openAiResponse.status, await openAiResponse.text());
-      return json({ error: status === 429
-        ? 'Le service IA est temporairement limité. Réessayez dans un instant.'
-        : 'Le service IA a rencontré une erreur. Réessayez plus tard.' }, status);
+      const responseText = await openAiResponse.text();
+      console.error('OpenAI request failed:', openAiResponse.status, responseText);
+      let providerError: { code?: string; type?: string } = {};
+      try { providerError = JSON.parse(responseText)?.error ?? {}; } catch { /* Keep the generic provider error. */ }
+      if (openAiResponse.status === 429) {
+        const code = providerError.code ?? providerError.type;
+        const error = code === 'credit_balance_exhausted' || code === 'insufficient_quota'
+          ? 'Tuffy AI is out of OpenAI API credits. Add credits to the OpenAI account that owns the API key stored as OPENAI_API_KEY in Supabase.'
+          : 'Tuffy AI is temporarily rate-limited. Please try again shortly.';
+        return json({ error }, 429);
+      }
+      if (openAiResponse.status === 401) {
+        return json({ error: 'OpenAI rejected the configured API key. Check the OPENAI_API_KEY Supabase secret.' }, 502);
+      }
+      return json({ error: 'The AI service encountered an error. Please try again later.' }, status);
     }
 
     const result = await openAiResponse.json();
@@ -193,10 +210,10 @@ Deno.serve(async (request) => {
       .join('\n')
       .trim();
 
-    if (!reply) return json({ error: 'Tuffy AI n’a pas généré de texte. Réessayez.' }, 502);
+    if (!reply) return json({ error: 'Tuffy AI returned an empty response. Please try again.' }, 502);
     return json({ reply, source: 'CoinGecko', marketUpdatedAt: market.retrievedAt });
   } catch (error) {
     console.error('Tuffy chat error:', error);
-    return json({ error: error instanceof Error ? error.message : 'Impossible de produire une réponse.' }, 503);
+    return json({ error: error instanceof Error ? error.message : 'Tuffy AI could not generate a response.' }, 503);
   }
 });

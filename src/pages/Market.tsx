@@ -6,25 +6,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLiveMarketTickers } from '@/hooks/useLiveMarketTickers';
 import type { ScreenerCoin } from '@/services/marketScreenerService';
 import { getLiveMarketTickerForCoin } from '@/services/liveMarketTickerService';
+import { fetchCoinGecko } from '@/services/coinGeckoService';
 
 const fetchGlobalData = async () => {
-  const response = await fetch('https://api.coingecko.com/api/v3/global');
-  if (!response.ok) throw new Error('Failed to fetch global data');
-  return response.json();
+  return fetchCoinGecko('global');
 };
 
 const fetchTopCoins = async () => {
-  const response = await fetch(
-    'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&sparkline=true&price_change_percentage=1h%2C24h%2C7d'
-  );
-  if (!response.ok) throw new Error('Failed to fetch coins data');
-  return response.json();
+  return fetchCoinGecko('coins/markets', { params: { vs_currency: 'usd', order: 'market_cap_desc', per_page: '100', page: '1', sparkline: 'true', price_change_percentage: '1h,24h,7d' } });
 };
 
 const fetchTrendingCoins = async () => {
-  const response = await fetch('https://api.coingecko.com/api/v3/search/trending');
-  if (!response.ok) throw new Error('Failed to fetch trending data');
-  return response.json();
+  return fetchCoinGecko('search/trending');
 };
 
 const Market = () => {
@@ -33,18 +26,21 @@ const Market = () => {
     queryKey: ['globalData'],
     queryFn: fetchGlobalData,
     refetchInterval: 60000,
+    staleTime: 60000,
   });
 
   const { data: coins, isLoading: coinsLoading } = useQuery({
     queryKey: ['topCoins'],
     queryFn: fetchTopCoins,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
+    staleTime: 60000,
   });
 
   const { data: trending, isLoading: trendingLoading } = useQuery({
     queryKey: ['trending'],
     queryFn: fetchTrendingCoins,
     refetchInterval: 300000,
+    staleTime: 300000,
   });
 
   const formatNumber = (num: number) => {

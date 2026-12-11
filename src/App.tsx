@@ -17,6 +17,7 @@ import NFT from "./pages/NFT";
 import Screener from "./pages/Screener";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
+import TuffyChatWidget from "@/components/TuffyChatWidget";
 
 const queryClient = new QueryClient();
 
@@ -64,6 +65,7 @@ const App = () => (
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
             </Routes>
+            <TuffyChatWidget />
           </BrowserRouter>
         </AuthProvider>
       </TooltipProvider>

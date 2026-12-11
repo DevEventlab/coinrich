@@ -2,11 +2,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrendingUp, TrendingDown, DollarSign, BarChart3 } from "lucide-react";
+import { fetchCoinGecko } from '@/services/coinGeckoService';
 
 const fetchMarketStats = async () => {
-  const response = await fetch('https://api.coingecko.com/api/v3/global');
-  if (!response.ok) throw new Error('Failed to fetch market stats');
-  return response.json();
+  return fetchCoinGecko('global');
 };
 
 const MarketStats = () => {
@@ -14,6 +13,7 @@ const MarketStats = () => {
     queryKey: ['marketStats'],
     queryFn: fetchMarketStats,
     refetchInterval: 60000,
+    staleTime: 60000,
   });
 
   if (error) {

@@ -1,4 +1,6 @@
 
+import { fetchCoinGecko } from './coinGeckoService';
+
 export interface AddAssetRequest {
   symbol: string;
   coin_id?: string;
@@ -60,11 +62,9 @@ class PortfolioApiService {
     try {
       // Use markets endpoint for better performance and correct naming
       if (requestedCoinId) {
-        const marketResponse = await fetch(
-          `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${encodeURIComponent(requestedCoinId)}&order=market_cap_desc&per_page=1&sparkline=false`
-        );
-        if (!marketResponse.ok) throw new Error(`CoinGecko error (${marketResponse.status})`);
-        const [coin] = await marketResponse.json();
+        const [coin] = await fetchCoinGecko<any[]>('coins/markets', { params: {
+          vs_currency: 'usd', ids: requestedCoinId, order: 'market_cap_desc', per_page: '1', sparkline: 'false',
+        } });
         if (coin?.current_price == null) throw new Error(`Price not available for ${requestedCoinId}`);
         const result = { price: coin.current_price, name: coin.name, coin_id: coin.id };
         this.coinCache[cacheKey] = { ...result, timestamp: Date.now() };
@@ -73,11 +73,10 @@ class PortfolioApiService {
       
       // CoinGecko's markets endpoint has no symbol filter; retrieve the first
       // 250 market-cap-ranked assets and match the requested symbol locally.
-      const marketResponse = await fetch(
-        'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false'
-      );
-      if (marketResponse.ok) {
-        const marketData = await marketResponse.json();
+      try {
+        const marketData = await fetchCoinGecko<any[]>('coins/markets', { params: {
+          vs_currency: 'usd', order: 'market_cap_desc', per_page: '250', page: '1', sparkline: 'false',
+        } });
         const coin = marketData.find((item: { symbol?: string }) =>
           item.symbol?.toLowerCase() === symbol.toLowerCase()
         );
@@ -96,12 +95,10 @@ class PortfolioApiService {
           
           return result;
         }
-      }
+      } catch { /* Fall back to the coin list and a targeted price request. */ }
 
       // Final fallback to coin list
-      const coinListResponse = await fetch('https://api.coingecko.com/api/v3/coins/list');
-      if (!coinListResponse.ok) throw new Error(`CoinGecko coin list error (${coinListResponse.status})`);
-      const coinList = await coinListResponse.json();
+      const coinList = await fetchCoinGecko<any[]>('coins/list');
       
       const coin = coinList.find((c: any) => 
         c.symbol.toLowerCase() === symbol.toLowerCase()
@@ -111,15 +108,7 @@ class PortfolioApiService {
         throw new Error(`Coin ${symbol} not found`);
       }
 
-      const priceResponse = await fetch(
-        `https://api.coingecko.com/api/v3/simple/price?ids=${coin.id}&vs_currencies=usd`
-      );
-      
-      if (!priceResponse.ok) {
-        throw new Error('Failed to fetch price data');
-      }
-      
-      const priceData = await priceResponse.json();
+      const priceData = await fetchCoinGecko<Record<string, { usd?: number }>>('simple/price', { params: { ids: coin.id, vs_currencies: 'usd' } });
       const price = priceData[coin.id]?.usd;
       
       if (!price) {
@@ -237,11 +226,9 @@ class PortfolioApiService {
     const uniqueCoinIds = [...new Set(holdings.map(h => h.coinId))];
     const currentPrices: { [coinId: string]: number } = {};
 
-    const priceResponse = await fetch(
-      `https://api.coingecko.com/api/v3/simple/price?ids=${uniqueCoinIds.map(encodeURIComponent).join(',')}&vs_currencies=usd`
-    );
-    if (!priceResponse.ok) throw new Error(`Unable to refresh portfolio prices (CoinGecko ${priceResponse.status}).`);
-    const priceData = await priceResponse.json();
+    const priceData = await fetchCoinGecko<Record<string, { usd?: number }>>('simple/price', { params: {
+      ids: uniqueCoinIds.join(','), vs_currencies: 'usd',
+    } });
     for (const coinId of uniqueCoinIds) {
       const price = priceData[coinId]?.usd;
       if (typeof price !== 'number' || !Number.isFinite(price)) {

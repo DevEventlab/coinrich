@@ -32,10 +32,7 @@ export const fetchFearGreedIndex = async (): Promise<FearGreedData> => {
 };
 
 export const fetchMarketPulse = async (): Promise<MarketPulseData> => {
-  const response = await fetch('https://api.coingecko.com/api/v3/global');
-  if (!response.ok) throw new Error('Failed to fetch global market data.');
-
-  const payload = await response.json();
+  const payload = await fetchCoinGecko<{ data?: any }>('global');
   const data = payload?.data;
   if (!data) throw new Error('Invalid CoinGecko global response.');
 
@@ -48,3 +45,4 @@ export const fetchMarketPulse = async (): Promise<MarketPulseData> => {
     timestamp: new Date().toISOString(),
   };
 };
+import { fetchCoinGecko } from './coinGeckoService';
